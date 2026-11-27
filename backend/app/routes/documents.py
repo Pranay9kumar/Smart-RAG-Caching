@@ -1,13 +1,18 @@
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 
 from app.services.pdf_processing import InvalidPDFError, extract_pdf_content
+from app.services.text_chunking import create_text_chunks
 
 router = APIRouter()
 MAX_UPLOAD_SIZE = 10 * 1024 * 1024
 
 
 @router.post("/api/documents/upload")
-async def upload_document(file: UploadFile = File(...)) -> dict[str, object]:
+async def upload_document(
+    file: UploadFile = File(...),
+    chunk_size: int = Query(default=500, gt=0),
+    chunk_overlap: int = Query(default=50, ge=0),
+) -> dict[str, object]:
     try:
         if not file.filename or not file.filename.lower().endswith(".pdf"):
             raise HTTPException(status_code=415, detail="Only PDF files are accepted.")
@@ -23,6 +28,21 @@ async def upload_document(file: UploadFile = File(...)) -> dict[str, object]:
         except InvalidPDFError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
 
-        return {"filename": file.filename, **extracted_content}
+        try:
+            chunks = create_text_chunks(
+                extracted_content["pages"],
+                file.filename,
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+        return {
+            "filename": file.filename,
+            **extracted_content,
+            "total_chunks": len(chunks),
+            "chunks": chunks,
+        }
     finally:
         await file.close()

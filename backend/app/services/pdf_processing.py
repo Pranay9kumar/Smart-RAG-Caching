@@ -1,19 +1,32 @@
 from io import BytesIO
+from typing import TypedDict
 
 from pypdf import PdfReader
+
+
+class ExtractedPage(TypedDict):
+    page_number: int
+    content: str
+
+
+class PDFExtraction(TypedDict):
+    total_pages: int
+    extracted_text: str
+    pages: list[ExtractedPage]
+    extraction_status: str
 
 
 class InvalidPDFError(ValueError):
     """Raised when uploaded bytes cannot be read as a PDF."""
 
 
-def extract_pdf_content(pdf_bytes: bytes) -> dict[str, object]:
+def extract_pdf_content(pdf_bytes: bytes) -> PDFExtraction:
     try:
         reader = PdfReader(BytesIO(pdf_bytes), strict=False)
         if reader.is_encrypted:
             raise InvalidPDFError("Encrypted PDFs are not supported.")
 
-        pages = []
+        pages: list[ExtractedPage] = []
         page_texts = []
         for page_number, page in enumerate(reader.pages, start=1):
             text = page.extract_text() or ""
