@@ -1,5 +1,8 @@
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from starlette.concurrency import run_in_threadpool
 
+from app.services.embedding_service import EmbeddingServiceError, embed_texts
+from app.services.faiss_service import vector_store
 from app.services.pdf_processing import InvalidPDFError, extract_pdf_content
 from app.services.text_chunking import create_text_chunks
 
@@ -37,6 +40,16 @@ async def upload_document(
             )
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
+
+        if chunks:
+            try:
+                vectors = await run_in_threadpool(
+                    embed_texts,
+                    [chunk["text"] for chunk in chunks],
+                )
+                await run_in_threadpool(vector_store.add_chunks, chunks, vectors)
+            except EmbeddingServiceError as error:
+                raise HTTPException(status_code=503, detail=str(error)) from error
 
         return {
             "filename": file.filename,
