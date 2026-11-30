@@ -1,4 +1,3 @@
-import asyncio
 import os
 import unittest
 from unittest.mock import MagicMock, patch
@@ -27,6 +26,7 @@ SAMPLE_RESULT: SearchResult = {
 
 class FakeVectorStore:
     total_vectors = 1
+    collection_id = "test-collection"
 
     def __init__(self, results: list[SearchResult]) -> None:
         self.results = results
@@ -41,7 +41,16 @@ class AskEndpointTests(unittest.IsolatedAsyncioTestCase):
     async def test_answer_and_sources_use_retrieved_document(
         self, embed_mock: MagicMock, generate_mock: MagicMock
     ) -> None:
-        with patch("app.routes.ask.vector_store", FakeVectorStore([SAMPLE_RESULT])):
+        with (
+            patch("app.routes.ask.vector_store", FakeVectorStore([SAMPLE_RESULT])),
+            patch(
+                "app.routes.ask.semantic_cache.find_cached_answer",
+                return_value=(None, None, True),
+            ),
+            patch(
+                "app.routes.ask.semantic_cache.store_cached_answer", return_value=True
+            ) as store_mock,
+        ):
             response = await ask_question(AskRequest(question="What is machine learning?"))
 
         self.assertEqual(response["answer"], "Machine learning is AI.")
@@ -54,8 +63,67 @@ class AskEndpointTests(unittest.IsolatedAsyncioTestCase):
                 "similarity_score": 0.82,
             }],
         )
+        self.assertFalse(response["cache_hit"])
+        self.assertIsNone(response["similarity_score"])
         embed_mock.assert_called_once_with(["What is machine learning?"])
         generate_mock.assert_called_once_with("What is machine learning?", [SAMPLE_RESULT])
+        store_mock.assert_called_once_with(
+            "What is machine learning?",
+            embed_mock.return_value[0],
+            "Machine learning is AI.",
+            response["sources"],
+            "test-collection",
+        )
+
+    @patch("app.routes.ask.generate_answer")
+    @patch("app.routes.ask.embed_texts", return_value=np.array([[1.0]], dtype=np.float32))
+    async def test_cache_hit_returns_saved_answer_without_calling_gemini(
+        self, embed_mock: MagicMock, generate_mock: MagicMock
+    ) -> None:
+        cached_answer = {
+            "answer": "Cached machine-learning answer.",
+            "sources": [{
+                "filename": "notes.pdf",
+                "page_numbers": [2],
+                "chunk_id": "chunk-123",
+                "similarity_score": 0.82,
+            }],
+        }
+        with (
+            patch("app.routes.ask.vector_store", FakeVectorStore([SAMPLE_RESULT])),
+            patch(
+                "app.routes.ask.semantic_cache.find_cached_answer",
+                return_value=(cached_answer, 0.97, True),
+            ),
+        ):
+            response = await ask_question(AskRequest(question="What is machine learning?"))
+
+        self.assertEqual(response["answer"], "Cached machine-learning answer.")
+        self.assertEqual(response["sources"], cached_answer["sources"])
+        self.assertTrue(response["cache_hit"])
+        self.assertEqual(response["similarity_score"], 0.97)
+        generate_mock.assert_not_called()
+        embed_mock.assert_called_once()
+
+    @patch("app.routes.ask.generate_answer", return_value="Fresh answer.")
+    @patch("app.routes.ask.embed_texts", return_value=np.array([[1.0]], dtype=np.float32))
+    async def test_redis_failure_falls_back_to_gemini(
+        self, embed_mock: MagicMock, generate_mock: MagicMock
+    ) -> None:
+        with (
+            patch("app.routes.ask.vector_store", FakeVectorStore([SAMPLE_RESULT])),
+            patch(
+                "app.routes.ask.semantic_cache.find_cached_answer",
+                return_value=(None, None, False),
+            ),
+            patch("app.routes.ask.semantic_cache.store_cached_answer", return_value=False),
+        ):
+            response = await ask_question(AskRequest(question="What is machine learning?"))
+
+        self.assertEqual(response["answer"], "Fresh answer.")
+        self.assertFalse(response["cache_hit"])
+        self.assertIsNone(response["similarity_score"])
+        generate_mock.assert_called_once()
 
     @patch("app.routes.ask.generate_answer", return_value="Machine learning is AI.")
     @patch("app.routes.ask.embed_texts", return_value=np.array([[1.0]], dtype=np.float32))
@@ -63,7 +131,14 @@ class AskEndpointTests(unittest.IsolatedAsyncioTestCase):
         self, embed_mock: MagicMock, generate_mock: MagicMock
     ) -> None:
         question = "How can computers learn from examples?"
-        with patch("app.routes.ask.vector_store", FakeVectorStore([SAMPLE_RESULT])):
+        with (
+            patch("app.routes.ask.vector_store", FakeVectorStore([SAMPLE_RESULT])),
+            patch(
+                "app.routes.ask.semantic_cache.find_cached_answer",
+                return_value=(None, None, True),
+            ),
+            patch("app.routes.ask.semantic_cache.store_cached_answer", return_value=True),
+        ):
             response = await ask_question(AskRequest(question=question))
 
         self.assertEqual(response["question"], question)
@@ -107,7 +182,13 @@ class AskEndpointTests(unittest.IsolatedAsyncioTestCase):
     async def test_gemini_failure_returns_service_unavailable(
         self, embed_mock: MagicMock, generate_mock: MagicMock
     ) -> None:
-        with patch("app.routes.ask.vector_store", FakeVectorStore([SAMPLE_RESULT])):
+        with (
+            patch("app.routes.ask.vector_store", FakeVectorStore([SAMPLE_RESULT])),
+            patch(
+                "app.routes.ask.semantic_cache.find_cached_answer",
+                return_value=(None, None, True),
+            ),
+        ):
             with self.assertRaises(HTTPException) as raised_error:
                 await ask_question(AskRequest(question="What is machine learning?"))
 

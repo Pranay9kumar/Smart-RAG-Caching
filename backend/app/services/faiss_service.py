@@ -1,5 +1,6 @@
 import threading
 from typing import TypedDict
+from uuid import uuid4
 
 import faiss
 import numpy as np
@@ -27,12 +28,18 @@ class FaissVectorStore:
         self._index = faiss.IndexFlatIP(dimension)
         self._metadata: list[TextChunk] = []
         self._minimum_similarity_score = minimum_similarity_score
+        self._collection_id = str(uuid4())
         self._lock = threading.RLock()
 
     @property
     def total_vectors(self) -> int:
         with self._lock:
             return self._index.ntotal
+
+    @property
+    def collection_id(self) -> str:
+        with self._lock:
+            return self._collection_id
 
     def add_chunks(self, chunks: list[TextChunk], vectors: np.ndarray) -> None:
         if not chunks:
@@ -52,6 +59,7 @@ class FaissVectorStore:
         with self._lock:
             self._index.add(vectors)
             self._metadata.extend(metadata)
+            self._collection_id = str(uuid4())
 
     def search(self, query_vector: np.ndarray, top_k: int = 3) -> list[SearchResult]:
         if top_k <= 0:

@@ -12,6 +12,7 @@ from app.routes.system import router as system_router
 from app.routes.documents import router as documents_router
 from app.routes.search import router as search_router
 from app.routes.ask import router as ask_router
+from app.routes.cache import router as cache_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -33,6 +34,7 @@ app.include_router(system_router)
 app.include_router(documents_router)
 app.include_router(search_router)
 app.include_router(ask_router)
+app.include_router(cache_router)
 
 
 @app.exception_handler(Exception)

@@ -15,6 +15,11 @@ class GeminiServiceError(RuntimeError):
     """Raised when Gemini cannot be configured or return an answer."""
 
 
+def is_unavailable_answer(answer: str) -> bool:
+    unavailable_text = NOT_AVAILABLE_ANSWER.rstrip(".").casefold()
+    return unavailable_text in answer.casefold()
+
+
 def generate_answer(question: str, chunks: list[SearchResult]) -> str:
     load_dotenv(dotenv_path=BACKEND_ENV_PATH)
     api_key = os.getenv("GEMINI_API_KEY")

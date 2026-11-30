@@ -16,6 +16,15 @@ def make_chunk(chunk_id: str, text: str, filename: str, pages: list[int]) -> Tex
 
 
 class FaissVectorStoreTests(unittest.TestCase):
+    def test_collection_id_changes_when_chunks_are_added(self) -> None:
+        store = FaissVectorStore(dimension=3)
+        original_collection_id = store.collection_id
+        chunk = make_chunk("new", "New document text", "new.pdf", [1])
+
+        store.add_chunks([chunk], np.array([[1, 0, 0]], dtype=np.float32))
+
+        self.assertNotEqual(store.collection_id, original_collection_id)
+
     def test_empty_store_returns_no_results(self) -> None:
         store = FaissVectorStore(dimension=3)
 
