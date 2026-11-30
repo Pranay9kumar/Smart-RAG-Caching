@@ -207,9 +207,12 @@ class GeminiServiceTests(unittest.TestCase):
             answer = generate_answer("What is machine learning?", [SAMPLE_RESULT])
 
         self.assertEqual(answer, "Machine learning is AI.")
-        client_class.assert_called_once_with(api_key="test-key")
+        client_class.assert_called_once()
+        client_arguments = client_class.call_args.kwargs
+        self.assertEqual(client_arguments["api_key"], "test-key")
+        self.assertEqual(client_arguments["http_options"].timeout, 30000)
         call = client.models.generate_content.call_args.kwargs
-        self.assertEqual(call["model"], "gemini-2.5-flash")
+        self.assertEqual(call["model"], "gemini-3.8-flash")
         self.assertIn("What is machine learning?", call["contents"])
         self.assertIn(SAMPLE_RESULT["text"], call["contents"])
         self.assertIn(NOT_AVAILABLE_ANSWER, call["contents"])
